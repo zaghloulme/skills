@@ -1,77 +1,172 @@
 ---
 name: idea-swarm
-description: Generate a large volume of diverse ideas for any problem by running many independent agents in controlled parallel waves on the local machine. Forces diversity with problem-specific axes, unique constraints and personas, then deduplicates and clusters the results so only meaningfully distinct ideas remain. Documents everything to disk in a reviewable structure with a cluster-based review summary. Use when the user wants many distinct ideas, a local idea swarm, parallel generation with a harness of their choice, or a reviewable set of non-redundant concepts.
+description: >
+  Generate hundreds or thousands of genuinely distinct ideas for one hard problem by running
+  independent agents in parallel on the local machine, then dedupe, cluster and blind-judge the
+  results. Forces diversity with problem-specific axes, constraints, personas and banned clichés;
+  names every idea so a reader understands it without the body; adapts concurrency to whatever
+  harness you point it at. Use when the user wants a large volume of distinct ideas, a local idea
+  swarm, parallel ideation, or a reviewable non-redundant concept set.
 ---
 
 # Idea Swarm
 
-Generate a large set of **distinct** ideas for a problem by running many independent agents in controlled parallel waves, forcing diversity, then deduplicating and clustering so the user can review the real variety instead of thousands of near-duplicates.
+Run many independent agents on one problem, keep them from converging, then compress the output
+into something a human can actually review. Volume is easy; distinctness and legibility are the
+work.
 
-You are running on the user's local machine. The user defines the harness and the problem.
+## Inputs
 
-## User inputs
+Ask for the first two before starting. Never assume a provider.
 
-- **HARNESS**: the exact command to invoke each agent (e.g. `claude --print`, `ollama run llama3`, a custom script). Treat it as a black box. Prefer harnesses that accept a prompt on stdin and print JSON lines of ideas to stdout.
-- **PROBLEM**: the topic or problem statement.
-- Optional: `MAX_PARALLEL` (default: probe with a dry run; start conservative — local models often only handle 1–4), target unique ideas or max calls/tokens/minutes, review criteria.
+| input | meaning |
+| --- | --- |
+| HARNESS | shell command template that runs one agent and prints its answer to stdout. Placeholders: {prompt} (path to a prompt file), {workdir} (an empty directory), {timeout} (seconds). |
+| PROBLEM | the problem statement, verbatim, long is fine |
+| JUDGE_HARNESS | a second command, from a *different model or provider*, used only for scoring |
+| optional | CONC_START / CONC_MIN / CONC_MAX, target idea count, wall-clock budget, review criteria |
 
-If HARNESS or PROBLEM is missing, ask before proceeding.
+Example harnesses (any of these shapes works):
 
-## Core principles
+    vibe --prompt-file {prompt} --yolo --model <model> --workdir {workdir}
+    llm -m <model> < {prompt}
+    ollama run <model> < {prompt}
+    ./my-agent.sh --prompt {prompt}
 
-1. **Distinct clusters matter more than raw volume.** Default goal is high unique-cluster count, not an arbitrary large number of files.
-2. **Agents never write files.** They print structured JSON lines to stdout. One orchestrator owns all file writes and the index.
-3. **tmux is for watching, not running.** Use a real process runner (Python asyncio, GNU parallel, `xargs -P`, etc.). Use tmux only as a monitoring UI (runner pane, live tail, optional per-wave views).
-4. **Runs are resumable.** Jobs are planned up front with stable IDs. Existing outputs are skipped.
-5. **Failures are isolated.** Per-job timeouts and retries; continue on failure.
+## Non-negotiables
 
-## Setup
+1. **Agents never write files.** They print; one orchestrator validates and writes. Anything else
+   corrupts the index the moment two agents run at once.
+2. **Streams stay independent during generation.** No agent sees another's output.
+3. **Everything is resumable.** Jobs have stable ids; finished jobs are skipped.
+4. **Harness-agnostic.** No provider SDK, no token or cost accounting, no model-specific flags.
+   Measure only time, counts and outcomes — those exist for every harness.
+5. **Every idea is legible on its own.** A title that needs the body to make sense is a failed
+   title. See references/title-framework.md.
 
-1. Create a timestamped working directory: `~/idea-swarm/YYYYMMDD-HHMM-<short-slug>/`. Confirm before overwriting an existing run folder.
-2. Create:
-   - `ideas/` — one JSON (or Markdown) file per idea
-   - `logs/` — raw stdout/stderr + `logs/rejects/` for schema failures
-   - `meta/` — jobs, prompts, manifests, index
-3. Write a `README.md` explaining the layout and how to browse/review.
-4. Optionally start a tmux session named `idea-swarm` for monitoring only.
+## 1. Plan the matrix
 
-## Planning phase (before any generation)
+Make one planning call first: ask the harness for 8-12 problem-specific diversity axes, each with
+6 concrete values, and reject generic ones ("industry", "audience"). Merge them with the axes you
+already have. Real problems support 20-30 orthogonal axes: architectural layer, primary primitive,
+mode of perception, resource strategy, who owns policy, removal stance, metaphor, failure mode,
+interaction grammar, actuation authority, freshness contract, and so on.
 
-1. Make one planning call that derives **problem-specific diversity axes** (e.g. stakeholder, mechanism, business model, time horizon, constraint type, worldview). Prefer these over generic random domains.
-2. Generate the full job matrix up front into `meta/jobs.jsonl` (persona/constraint/axis combinations). Record the random seed for reproducibility. Each job gets a stable ID.
-3. Write each job's full prompt to `meta/prompts/<job-id>.txt`. Pipe the file into the harness on stdin (never put long prompts on the command line).
-4. Run a single dry-run job to measure time, tokens, and output quality before launching waves. Use that to set sensible `MAX_PARALLEL` and budget.
+Then write, before any generation:
 
-## Generation
+- meta/problem.txt — the problem verbatim
+- meta/axes.json — axes, constraints, personas, banned clichés, batch rules, seed
+- meta/jobs.jsonl — one line per job: job_id, axis, axis_value, constraint, persona, banned, rule, n
+- meta/prompts/<job_id>.txt — the full prompt, one file per job
 
-- Run jobs in controlled waves with the chosen runner and `MAX_PARALLEL`.
-- Each agent receives its unique combination (persona + constraint + axis/seed) and is instructed to return a **batch of 10–20 ideas** as JSON lines (not one idea per call).
-- Expected JSON line schema (minimum):
-  - `idea_id` (or let orchestrator assign)
-  - `title` (short)
-  - `slug`
-  - `idea_text`
-  - `diversity_tag`
-  - optional: persona, constraint, axis
-- Orchestrator validates each line against the schema. Valid ideas are written as individual files under `ideas/` (include timestamp, stream/job id, full metadata). Invalid lines go to `logs/rejects/`.
-- Append every accepted idea to `meta/index.jsonl`.
-- Skip any job whose output already exists (resumability).
-- Apply per-job timeout + 2–3 retries with backoff. Mark permanently failed jobs and continue.
-- Enforce a budget guard (max calls, tokens, or wall-clock time). Stop cleanly when hit.
+Rules that produced the least redundancy in practice:
 
-## Post-processing (mandatory)
+- Each job gets a unique **combination**: one axis value, one hard constraint, one persona, one
+  banned cliché, one batch-composition rule. Uniqueness of the combination matters more than the
+  number of jobs.
+- Batch 15-25 ideas per call. One idea per call wastes context; 50 per call starts repeating.
+- Constraints do the heavy lifting. "Under 200 MB RSS", "works over SSH", "keyboard only" change
+  the mechanism, while "be creative" changes nothing.
+- Ban the obvious answer explicitly, one per job, rotating. Name the cliché, not the topic.
+- Require internal variety: "at least five implementable in a weekend", "three that remove a
+  capability", "two that would fail on a 4 GB laptop".
 
-1. **Deduplicate and cluster.** Embed all ideas with a local embedding model (e.g. via Ollama). Merge near-duplicates above a similarity threshold. Cluster the remainder. Record both raw count and unique-cluster count (the real diversity score). Optionally feed cluster membership back so later waves can retire axes/personas that keep landing in existing clusters.
-2. Write cluster metadata into the index or a separate `meta/clusters.json`.
-3. Produce `REVIEW.md`: one line per cluster with the clearest representative idea, cluster size, and diversity tags. Optionally run a judge pass that scores representatives against user-supplied criteria and ranks them so the user can start with the top N.
-4. Write `SUMMARY.md` with: raw ideas, unique clusters, diversity breakdown, failed job IDs + exact rerun command, budget used, and path to the index/review.
+## 2. Name every idea: Mechanism–Effect
 
-## Constraints & failure handling
+The reader must know what the thing *is* from the title alone. Metaphor, wit and invented product
+names all fail this test — they encode the author's delight instead of the mechanism.
 
-- One writer (the orchestrator) — never let agents create or overwrite files.
-- Streams stay independent during generation.
-- Prompt files serve as the permanent record of what each agent was told.
-- On harness failure, log it, mark the job failed, and continue.
-- When finished, print the working directory path and point the user at `REVIEW.md` and `meta/index.jsonl`.
+The rule, in one line: **name the concrete artefact, then what it does to attention or state.**
 
-Start by confirming HARNESS and PROBLEM (and optional budget/parallel limits), run the planning + dry-run step, then execute the waves and post-processing.
+- Good: "Ring buffer where builds post status and it fades in 90 s"
+- Good: "Capability manifest each tool ships to declare its own salience"
+- Bad: "Waggle Dance Ledger", "Brood Frame Pull", "Slew-Limited Watch Field"
+
+Full spec, lexicons, prompt block and lint rules: **references/title-framework.md**.
+Run scripts/title_lint.py over every accepted batch. If more than half a batch fails the lint,
+retry that job once with the failure reasons appended.
+
+## 3. Generate with adaptive concurrency
+
+Fixed parallelism is either wasteful or it collapses when the backend throttles. Use AIMD on
+outcomes only, so it works for any harness:
+
+- Start at CONC_START (4). Clamp to [CONC_MIN=2, CONC_MAX].
+- Evaluate every window of ~20 completions.
+- **Back off** to 60% when the failure rate (timeout, non-zero exit, empty or unparsable output)
+  is above 10%, or when p90 latency exceeds 2.5x the run's baseline p50.
+- **Speed up** by +2 when the failure rate is at most 2% and p90 stays within 1.5x baseline.
+- Hold for 20 s after any change so the effect is observable.
+- Log every change with the numbers that caused it.
+
+scripts/swarm.py implements exactly this: dispatcher, gate, retries, validation, resumability.
+
+## 4. Post-process
+
+Dedupe, then cluster, then compress:
+
+1. **Exact duplicates**: normalise text, drop repeats.
+2. **Near-duplicates**: cosine on embeddings, cutoff around 0.82 *after centring*.
+3. **Cluster**: spherical k-means with k around n/10. Do not merge centroids at a low threshold —
+   in a real run, merging at 0.88 cosine collapsed 2,719 ideas into 10 families, destroying the
+   review.
+4. **Centre embeddings before any cosine.** Ideas about one problem share its vocabulary, so raw
+   nearest-neighbour cosine sits near 0.85 for unrelated ideas; mean-centring drops it to about
+   0.36 and makes thresholds meaningful. This single step is the difference between a review sheet
+   and one grey blob.
+5. Report raw count, duplicate count, family count, family size distribution. Raw volume is not
+   the diversity score; families are.
+
+No embedding model available? Fall back to TF-IDF cosine with an adaptive threshold tuned to hit
+the target family count, and say so in the summary.
+
+## 5. Judge independently
+
+Scoring with the generating model is the default failure mode: it rewards its own diction. The
+judge must be **blind** (text only, no axis, persona, family size, batch id or original order),
+**separate** (different model or provider), and **anchored** (explicit 1/3/5 descriptions, not
+"rate 1-5"). Run two passes with different shuffles and report agreement; disagreements are the
+interesting items.
+
+Refuse to run the judge when JUDGE_HARNESS normalises to the same string as HARNESS, unless the
+user explicitly accepts self-judging. Protocol, anchors and output format:
+**references/judge-protocol.md**.
+
+## 6. Output layout
+
+    meta/problem.txt  meta/axes.json  meta/jobs.jsonl  meta/prompts/<job>.txt
+    meta/index.jsonl            derived, rebuilt from ideas/ (never authoritative)
+    meta/done.jsonl             per-job completion, with attempt count and latency
+    meta/embeddings.npz         optional, for dedupe and clustering
+    meta/clusters.json          families, cohesion, representatives
+    meta/scores.json            blind judge scores, both passes, agreement
+    ideas/<idea_id>.json        one file per idea; the only source of truth
+    logs/out/<job>.a<n>.out     raw harness stdout/stderr per attempt
+    logs/rejects/               lines that failed schema or title lint, with reasons
+    logs/runner.log             progress and every concurrency decision
+    REVIEW.md                   one block per family, ranked by size — start here
+    ALL-IDEAS.md                every idea in full, grouped by family
+    TOP-IDEAS.md                blind-judged ranking, with disagreement flags
+
+Write ideas/ first, then the done marker. Rebuild index.jsonl from ideas/ instead of appending to
+it: appending plus a crash between writes double-counts ideas, and no reviewer will notice.
+
+## 7. Budget and failure handling
+
+- Per-job timeout, 2-3 retries with backoff, then mark the job failed and continue.
+- Global wall-clock budget: stop dispatching, drain what is running, report what is missing.
+- Log every failure with the exact rerun command; never silently drop a job.
+- Partial output is valid output: a batch of 14 good ideas beats a discarded batch of 20.
+
+## 8. Finish
+
+Before reporting, check: idea count matches files, every job is done or named, family partition
+covers every idea exactly once, and REVIEW.md opens with the largest families. Then report the
+paths, the raw count, the family count and the failure list — not a wall of ideas.
+
+## Numbers from a real run
+
+500 jobs x 20 ideas, 16 concurrent, one laptop: 10,001 ideas in 24 minutes, 6.9 ideas/s, 15.1x
+speedup, zero failed jobs, zero near-duplicates. 1,000 families at k=1,000, median 9 ideas. The
+titles from that run failed the Mechanism–Effect lint almost completely — which is why section 2
+exists.
