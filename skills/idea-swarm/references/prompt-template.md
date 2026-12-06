@@ -29,7 +29,8 @@ variables.
 
     # Title rules
     A title must name the concrete artefact and its effect, so a reader who has not read the body
-    knows what exists and what triggers it. 3-9 words, 64 characters maximum.
+    knows what exists and what triggers it. 3-14 words, 72 characters maximum. Count the characters
+    before you answer; if a title is over 72, cut words until it fits.
     Bad: "Waggle Dance Ledger", "Intent Fabric", "Focus OS".
     Good: "Ring buffer where builds post status and fade in 90 s",
           "Capability manifest each tool ships to declare its own salience".
@@ -40,7 +41,7 @@ variables.
     Exactly {n} lines, each one JSON object, no markdown fences, no commentary, no blank lines:
     {"title": "...", "slug": "kebab-case-max-6-words", "idea_text": "...", "diversity_tag": "2-4 word mechanism family"}
 
-    title of at most 64 characters. idea_text of 25 to 60 words.
+    title of at most 72 characters on one line. idea_text of 25 to 60 words.
 
 ## Why each line is there
 

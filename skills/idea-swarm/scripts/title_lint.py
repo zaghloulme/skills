@@ -57,9 +57,9 @@ def lint_title(title):
     reasons = []
     if len(words) < 3:
         reasons.append("too-short")
-    if len(words) > 9:
+    if len(words) > 14:
         reasons.append("too-long-words")
-    if len(t) > 64:
+    if len(t) > 72:
         reasons.append("too-long-chars")
     if low.startswith("the "):
         reasons.append("leading-the")
@@ -103,11 +103,14 @@ def main():
     if not total:
         print("no titles found in", a.path)
         return 0
-    rate = passed / total
-    print("titles: %d  pass: %d (%.0f%%)  fail: %d" % (total, passed, 100 * rate, len(bad)))
+    hard_fail = [b for b in bad if any(r != "no-effect" for r in b[1])]
+    adv = [b for b in bad if all(r == "no-effect" for r in b[1])]
+    rate = (total - len(hard_fail)) / total
+    print("titles: %d  pass: %d (%.0f%%)  hard fail: %d  advisory only: %d" % (
+        total, total - len(hard_fail), 100 * rate, len(hard_fail), len(adv)))
     from collections import Counter
-    c = Counter(reason.split(":")[0] for _, rs in bad for reason in rs)
-    print("failure modes:", dict(c.most_common()))
+    c = Counter(reason.split(":")[0] for _, rs in hard_fail for reason in rs)
+    print("hard failure modes:", dict(c.most_common()))
     for title, reasons in bad[:a.show]:
         print("  - %-58s %s" % (title[:58], ",".join(reasons)))
     return 0 if rate >= a.min_pass else 1

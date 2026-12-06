@@ -16,7 +16,7 @@ the generation contract, not cosmetics.
 
 Hard requirements:
 
-1. 3-9 words, at most 64 characters.
+1. 3-14 words, at most 72 characters (one line in a list).
 2. At least one **concrete artefact** from the lexicon below (file, ring buffer, socket, counter,
    glyph strip, lease, queue, manifest, ledger, keybinding, tile, lane, trace, shader...).
 3. At least one **effect**: what changes for the user or the system (fades, gates, promotes,
@@ -48,7 +48,7 @@ Paste this into every generation prompt, after the problem and the angle:
 
     TITLE RULES
     A title must name the concrete artefact and its effect, so a reader who has not read the body
-    knows what exists and what triggers it. 3-9 words, 64 characters maximum.
+    knows what exists and what triggers it. 3-14 words, 72 characters maximum, one line.
     Bad: "Waggle Dance Ledger", "Intent Fabric", "Focus OS".
     Good: "Ring buffer where builds post status and fade in 90 s",
           "Capability manifest each tool ships to declare its own salience".
@@ -63,6 +63,12 @@ with the reasons appended to the prompt. Do not silently accept a batch of metap
 
 The lint is a floor, not a ceiling: a title can pass every check and still be vague. The stranger
 test is the real acceptance test, and only a reader can apply it.
+
+Hard checks: length, a concrete artefact, no metaphor, not abstract-only, no leading "The".
+Advisory: whether an effect verb from the lexicon is present. Verb lists are always incomplete —
+"masks", "powers", "jump" and "posts" all read as effects and none were in the first list — so a
+missing effect verb is a nudge to look, not a rejection. Never let a lexicon decide what a good
+title is.
 
 ## Why not other frameworks
 

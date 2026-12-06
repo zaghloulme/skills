@@ -173,9 +173,9 @@ def lexical_path(rows, k):
         cents, assign = run(mid)
         best = (mid, cents, assign)
         if len(cents) > k:
-            lo = mid
+            hi = mid          # too fragmented: lower the threshold
         else:
-            hi = mid
+            lo = mid          # too coarse: raise it
         if abs(len(cents) - k) <= max(5, k // 10):
             break
     thresh, cents, assign = best
@@ -248,14 +248,16 @@ def embedding_path(rows, npz, k, dup_t, merge_t):
         m = assign == f
         if m.any():
             cohesion[f] = float((U[m] @ cents[list(remap).index(f)]).mean())
+    pos_in_uniq = {row: j for j, row in enumerate(uniq)}
     out = []
     dup_count = 0
     for i in range(n):
         if i in dup:
             dup_count += 1
-            out.append(assign[uniq.index(dup[i])] if dup[i] in uniq else 0)
+            j = pos_in_uniq.get(dup[i])
+            out.append(assign[j] if j is not None else 0)
         else:
-            out.append(assign[uniq.index(i)])
+            out.append(assign[pos_in_uniq[i]])
     method = ("mistral-embed-style vectors, mean-centred, spherical k-means k=%d, "
               "dup cutoff %.2f, merge %.2f" % (kk, dup_t, merge_t))
     return out, cohesion, method, dup_count
