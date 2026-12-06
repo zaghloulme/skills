@@ -40,6 +40,7 @@ To update later, run `npx skills@latest update`.
 | --- | --- |
 | [`perfect-world`](skills/perfect-world/SKILL.md) | The "perfect world" doctrine: design and refactor so every rule is enforced at the layer that cannot forget it — schema constraints, route metadata, single chokepoints — instead of in a comment or a duplicated handler check. |
 | [`ai-engineering-guide`](skills/ai-engineering-guide/SKILL.md) | Guidelines for building AI agents, AI apps and LLM-powered systems: agent architecture, prompt engineering, RAG, security hardening, evaluation, model selection and orchestration. |
+| [`idea-swarm`](skills/idea-swarm/SKILL.md) | Local high-volume idea generation with controlled parallel agents, problem-specific diversity axes, orchestrator-owned writes, embedding-based dedup/clustering, resumable jobs, budget guards, and a cluster-based review summary. |
 
 ### Craft
 
