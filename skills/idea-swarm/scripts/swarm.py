@@ -2,7 +2,7 @@
 """Harness-agnostic idea-swarm orchestrator with AIMD concurrency.
 
 HARNESS must be a shell command template with {prompt}, {workdir} and optionally {timeout}:
-    vibe --prompt-file {prompt} --yolo --model <m> --workdir {workdir}
+    vibe --prompt-file {prompt} --enabled-tools __none__ --model <m> --workdir {workdir}
     llm -m <m> < {prompt}
     ollama run <m> < {prompt}
 

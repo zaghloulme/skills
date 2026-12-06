@@ -54,8 +54,9 @@ variables.
   a second full pass over the corpus.
 - **JSON lines** are trivially validated, deduped and rejected per line, so one bad idea cannot
   destroy a batch.
-- **No tools** keeps the agent cheap and deterministic. A generation agent that explores the
-  filesystem produces fewer ideas and more variance in cost.
+- **No tools** keeps the agent cheap and deterministic, and it is enforced at the harness, not
+  here: this line is only a reminder. Verify with scripts/probe.py that the agent cannot create a
+  file; a generation agent that can execute is a sandbox problem you do not need to have.
 
 ## Batch size
 

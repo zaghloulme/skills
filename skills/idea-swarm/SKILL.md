@@ -43,6 +43,10 @@ Example harnesses (any of these shapes works):
    Measure only time, counts and outcomes — those exist for every harness.
 5. **Every idea is legible on its own.** A title that needs the body to make sense is a failed
    title. See references/title-framework.md.
+6. **Generation agents get no tools.** They need text in and JSON out, nothing else. A tool-less
+   agent cannot read, write or execute on the machine, so no container or VM is required for
+   generation: remove the capability instead of containing it. Verify the posture by behaviour with
+   scripts/probe.py before the first real run, not by trusting a flag.
 
 ## 1. Plan the matrix
 
@@ -87,6 +91,21 @@ Run scripts/title_lint.py over every accepted batch. If more than half a batch f
 retry that job once with the failure reasons appended.
 
 ## 3. Generate with adaptive concurrency
+
+Before the first job, make the harness tool-less and prove it:
+
+    python3 scripts/probe.py --harness "your harness command with {prompt} {workdir}"
+
+The probe asks the agent to create a marker file if it can run anything, then checks whether the
+marker exists. Exit 0 means tool-less. Exit 2 means the agent can execute; fix the harness before
+generating, because no amount of prompt wording survives a model that decides to call a tool.
+
+Tool-less shapes: a plain completion client has no tools at all; a full agent CLI usually has a flag
+or config that denies them (for Vibe: --enabled-tools __none__ denies every tool, and the run still answers). Keep
+the "no tools" line in the prompt as a reminder, not as the control.
+
+On a real run with a tool-enabled harness, a probe prompt that asked for one command created the
+marker; with tools denied, the same prompt produced 20 valid ideas and no side effect.
 
 Fixed parallelism is either wasteful or it collapses when the backend throttles. Use AIMD on
 outcomes only, so it works for any harness:
@@ -144,6 +163,7 @@ user explicitly accepts self-judging. Protocol, anchors and output format:
     logs/out/<job>.a<n>.out     raw harness stdout/stderr per attempt
     logs/rejects/               lines that failed schema or title lint, with reasons
     logs/runner.log             progress and every concurrency decision
+    logs/probe.txt              output of the pre-flight tool probe
     REVIEW.md                   one block per family, ranked by size — start here
     ALL-IDEAS.md                every idea in full, grouped by family
     TOP-IDEAS.md                blind-judged ranking, with disagreement flags
@@ -160,9 +180,19 @@ it: appending plus a crash between writes double-counts ideas, and no reviewer w
 
 ## 8. Finish
 
-Before reporting, check: idea count matches files, every job is done or named, family partition
-covers every idea exactly once, and REVIEW.md opens with the largest families. Then report the
-paths, the raw count, the family count and the failure list — not a wall of ideas.
+Before reporting, check: probe passed, idea count matches files, every job is done or named, family
+partition covers every idea exactly once, and REVIEW.md opens with the largest families. Then report
+the paths, the raw count, the family count and the failure list — not a wall of ideas.
+
+## Where agents run
+
+As local child processes of the orchestrator, one process per job, each with its own empty working
+directory. No tmux, no containers, no VMs: with tools denied there is nothing for a sandbox to
+protect. tmux is for watching, never for running.
+
+If a future harness genuinely needs a shell, isolate that harness process as a whole (container or
+microVM with egress limited to the model endpoint and the API key held in a host-side proxy). That
+is out of scope here, and generation does not need it.
 
 ## Numbers from a real run
 
