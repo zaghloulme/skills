@@ -1,87 +1,77 @@
 ---
 name: idea-swarm
-description: Generate thousands of diverse, non-redundant ideas for any problem by orchestrating many parallel agents via tmux on the local machine. Forces diversity through independent streams, unique constraints, personas, random priming, and cross-domain combination. Documents every idea to disk in a reviewable structure. Use when the user wants a large volume of ideas, a swarm of agents, tmux-based parallel generation, or to document ideas for later review.
+description: Generate a large volume of diverse ideas for any problem by running many independent agents in controlled parallel waves on the local machine. Forces diversity with problem-specific axes, unique constraints and personas, then deduplicates and clusters the results so only meaningfully distinct ideas remain. Documents everything to disk in a reviewable structure with a cluster-based review summary. Use when the user wants many distinct ideas, a local idea swarm, parallel generation with a harness of their choice, or a reviewable set of non-redundant concepts.
 ---
 
-# Idea Swarm (tmux-orchestrated)
+# Idea Swarm
 
-Generate a large volume of distinct ideas for a problem by running many independent agents in parallel via **tmux**, forcing diversity so outputs do not collapse into the same ideas, and writing everything to disk in a structured, reviewable form.
+Generate a large set of **distinct** ideas for a problem by running many independent agents in controlled parallel waves, forcing diversity, then deduplicating and clustering so the user can review the real variety instead of thousands of near-duplicates.
 
-You are running on the user's local machine. The user will define the harness (the exact command used to invoke each agent) and the problem.
+You are running on the user's local machine. The user defines the harness and the problem.
 
 ## User inputs
 
-- **HARNESS**: the exact command or tool to call for each agent (e.g. `claude --print`, `ollama run llama3`, a custom script, an API CLI, etc.). Treat it as a black box — just invoke it.
+- **HARNESS**: the exact command to invoke each agent (e.g. `claude --print`, `ollama run llama3`, a custom script). Treat it as a black box. Prefer harnesses that accept a prompt on stdin and print JSON lines of ideas to stdout.
 - **PROBLEM**: the topic or problem statement.
-- Optional: target volume (default aim for 1,000–5,000+ unique ideas).
+- Optional: `MAX_PARALLEL` (default: probe with a dry run; start conservative — local models often only handle 1–4), target unique ideas or max calls/tokens/minutes, review criteria.
 
-If either is missing, ask for it before proceeding.
+If HARNESS or PROBLEM is missing, ask before proceeding.
+
+## Core principles
+
+1. **Distinct clusters matter more than raw volume.** Default goal is high unique-cluster count, not an arbitrary large number of files.
+2. **Agents never write files.** They print structured JSON lines to stdout. One orchestrator owns all file writes and the index.
+3. **tmux is for watching, not running.** Use a real process runner (Python asyncio, GNU parallel, `xargs -P`, etc.). Use tmux only as a monitoring UI (runner pane, live tail, optional per-wave views).
+4. **Runs are resumable.** Jobs are planned up front with stable IDs. Existing outputs are skipped.
+5. **Failures are isolated.** Per-job timeouts and retries; continue on failure.
 
 ## Setup
 
-1. Create a timestamped working directory:
-   `~/idea-swarm/YYYYMMDD-HHMM-<short-slug-of-problem>/`
-2. Inside it create:
-   - `ideas/` — all generated ideas
-   - `logs/` — raw agent stdout/stderr
-   - `meta/` — manifests, diversity tags, tmux session info
-3. Write a `README.md` in the root explaining the structure and how to browse the results.
-4. Create one main tmux session named `idea-swarm`.
+1. Create a timestamped working directory: `~/idea-swarm/YYYYMMDD-HHMM-<short-slug>/`. Confirm before overwriting an existing run folder.
+2. Create:
+   - `ideas/` — one JSON (or Markdown) file per idea
+   - `logs/` — raw stdout/stderr + `logs/rejects/` for schema failures
+   - `meta/` — jobs, prompts, manifests, index
+3. Write a `README.md` explaining the layout and how to browse/review.
+4. Optionally start a tmux session named `idea-swarm` for monitoring only.
 
-## Diversity strategy (mandatory)
+## Planning phase (before any generation)
 
-Generate ideas in **independent streams**. Never let agents see each other’s outputs while generating (this causes semantic collapse).
+1. Make one planning call that derives **problem-specific diversity axes** (e.g. stakeholder, mechanism, business model, time horizon, constraint type, worldview). Prefer these over generic random domains.
+2. Generate the full job matrix up front into `meta/jobs.jsonl` (persona/constraint/axis combinations). Record the random seed for reproducibility. Each job gets a stable ID.
+3. Write each job's full prompt to `meta/prompts/<job-id>.txt`. Pipe the file into the harness on stdin (never put long prompts on the command line).
+4. Run a single dry-run job to measure time, tokens, and output quality before launching waves. Use that to set sensible `MAX_PARALLEL` and budget.
 
-For every batch, assign each agent a unique combination of:
-- A distinct persona or worldview (contrarian, systems thinker, child-like explorer, historical analog, domain specialist, skeptic, etc.)
-- A unique constraint (extreme resource limit, reverse assumption, time box, must-use-only-X, etc.)
-- A random priming phrase or cross-domain seed (pull from distant domains: marine biology, medieval castles, jazz, quantum mechanics, street food, etc.)
-- An explicit instruction to sample low-probability / orthogonal ideas
+## Generation
 
-## Scaling with tmux
+- Run jobs in controlled waves with the chosen runner and `MAX_PARALLEL`.
+- Each agent receives its unique combination (persona + constraint + axis/seed) and is instructed to return a **batch of 10–20 ideas** as JSON lines (not one idea per call).
+- Expected JSON line schema (minimum):
+  - `idea_id` (or let orchestrator assign)
+  - `title` (short)
+  - `slug`
+  - `idea_text`
+  - `diversity_tag`
+  - optional: persona, constraint, axis
+- Orchestrator validates each line against the schema. Valid ideas are written as individual files under `ideas/` (include timestamp, stream/job id, full metadata). Invalid lines go to `logs/rejects/`.
+- Append every accepted idea to `meta/index.jsonl`.
+- Skip any job whose output already exists (resumability).
+- Apply per-job timeout + 2–3 retries with backoff. Mark permanently failed jobs and continue.
+- Enforce a budget guard (max calls, tokens, or wall-clock time). Stop cleanly when hit.
 
-- Do not launch thousands of processes at once. Use controlled parallelism in waves.
-- Recommended starting point: 20–50 concurrent agents per wave. Launch the next wave when the previous finishes, or run several windows in parallel if resources allow.
-- For each agent:
-  - Create a unique pane or window in the `idea-swarm` tmux session
-  - Pass a tightly scoped prompt that includes its assigned persona, constraint, random prime, and the core PROBLEM
-  - Redirect full output to a unique log file under `logs/`
-  - Have it write structured idea files under `ideas/`
-- Name panes/windows with the stream ID so the user can reattach and inspect later.
-- After each wave, write a summary to `meta/wave-N.json` listing the diversity parameters used.
+## Post-processing (mandatory)
 
-## Documentation format
+1. **Deduplicate and cluster.** Embed all ideas with a local embedding model (e.g. via Ollama). Merge near-duplicates above a similarity threshold. Cluster the remainder. Record both raw count and unique-cluster count (the real diversity score). Optionally feed cluster membership back so later waves can retire axes/personas that keep landing in existing clusters.
+2. Write cluster metadata into the index or a separate `meta/clusters.json`.
+3. Produce `REVIEW.md`: one line per cluster with the clearest representative idea, cluster size, and diversity tags. Optionally run a judge pass that scores representatives against user-supplied criteria and ranks them so the user can start with the top N.
+4. Write `SUMMARY.md` with: raw ideas, unique clusters, diversity breakdown, failed job IDs + exact rerun command, budget used, and path to the index/review.
 
-Every idea must be written to disk as a separate Markdown or JSON file under `ideas/` (or stream subfolders) containing at least:
-- `idea_id`
-- `stream_id` / `agent_id`
-- `persona`
-- `constraint`
-- `random_prime` / cross-domain seed
-- `idea_text`
-- `diversity_tag` (short explanation of what makes it different)
-- `timestamp`
+## Constraints & failure handling
 
-Also maintain a master index (`meta/index.csv` or `meta/index.jsonl`) listing every idea with its path and tags so the user can filter and sort later.
+- One writer (the orchestrator) — never let agents create or overwrite files.
+- Streams stay independent during generation.
+- Prompt files serve as the permanent record of what each agent was told.
+- On harness failure, log it, mark the job failed, and continue.
+- When finished, print the working directory path and point the user at `REVIEW.md` and `meta/index.jsonl`.
 
-## Execution loop
-
-1. Plan the number of waves and agents needed for high volume.
-2. Launch waves via tmux.
-3. Monitor completion (tmux list-panes, wait for processes, or simple polling).
-4. After all waves finish, write a final `SUMMARY.md` with:
-   - Total ideas generated
-   - Breakdown by diversity mechanism
-   - Path to the master index
-   - Any failed agents
-5. Leave the tmux session alive so the user can attach and inspect if desired.
-6. Print the full path to the working directory and tell the user they can browse `ideas/` and `meta/`.
-
-## Constraints
-
-- Prefer many small files over one giant file.
-- Keep streams fully independent.
-- If a harness command fails, log the error and continue with the remaining agents.
-- When finished, clearly report the working directory path.
-
-Start by confirming the HARNESS and PROBLEM, then execute.
+Start by confirming HARNESS and PROBLEM (and optional budget/parallel limits), run the planning + dry-run step, then execute the waves and post-processing.
